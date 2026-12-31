@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import dotenv from "dotenv";
@@ -10,22 +11,27 @@ app.use(cors());
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/", (req, res) => {
-    res.json({ status: "JARVIS Backend Online" });
+    res.json({
+        status: "JARVIS Backend Online",
+        ai: "Ready"
+    });
 });
 
 app.post("/chat", async (req, res) => {
     try {
-        const message = req.body.message;
+        const message = req.body?.message;
 
         if (!message || typeof message !== "string") {
             return res.status(400).json({
-                reply: "Please say something."
+                reply: "Please provide a message."
             });
         }
 
-        if (!process.env.OPENAI_API_KEY) {
+        const apiKey = process.env.OPENAI_API_KEY;
+
+        if (!apiKey) {
             return res.status(500).json({
-                reply: "API key is missing."
+                reply: "OPENAI_API_KEY is missing in Render."
             });
         }
 
@@ -35,11 +41,15 @@ app.post("/chat", async (req, res) => {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "Authorization": `Bearer ${process.env.OPENAI_API_KEY}`
+                    "Authorization": `Bearer ${apiKey}`
                 },
                 body: JSON.stringify({
                     model: "gpt-6.3-astra",
-                    instructions: "You are JARVIS, a personal AI assistant. Reply naturally and briefly. Understand Tamil and English.",
+                    instructions:
+                        "You are JARVIS, a personal AI assistant. " +
+                        "Understand Tamil, English and Tanglish. " +
+                        "Reply naturally in the user's language. " +
+                        "Give clear and useful answers.",
                     input: message
                 })
             }
@@ -48,27 +58,53 @@ app.post("/chat", async (req, res) => {
         const data = await response.json();
 
         if (!response.ok) {
-            console.error("OpenAI error:", data);
-            return res.status(500).json({
-                reply: "AI service error. Please check the API configuration."
+            const errorCode =
+                data.error?.code || "unknown_error";
+
+            const errorMessage =
+                data.error?.message || "Unknown OpenAI error";
+
+            console.error("OPENAI ERROR:", {
+                status: response.status,
+                code: errorCode,
+                message: errorMessage
+            });
+
+            return res.status(502).json({
+                reply:
+                    "OpenAI Error [" + errorCode + "]: " +
+                    errorMessage
             });
         }
 
-        const reply = (data.output || [])
-            .filter(item => item.type === "message")
-            .flatMap(item => item.content || [])
-            .filter(item => item.type === "output_text")
-            .map(item => item.text)
-            .join("\n");
+        const reply = (
+            data.output_text ||
+            (data.output || [])
+                .filter(item => item.type === "message")
+                .flatMap(item => item.content || [])
+                .filter(item => item.type === "output_text")
+                .map(item => item.text)
+                .join("\n")
+        ).trim();
 
-        res.json({
-            reply: reply || "I couldn't generate a response."
+        if (!reply) {
+            console.error("Empty AI response:", data);
+
+            return res.status(502).json({
+                reply: "OpenAI returned an empty response."
+            });
+        }
+
+        return res.json({
+            reply: reply
         });
 
     } catch (error) {
-        console.error(error);
-        res.status(500).json({
-            reply: "Server error. Please try again."
+        console.error("BACKEND ERROR:", error);
+
+        return res.status(500).json({
+            reply:
+                "Backend error: " + error.message
         });
     }
 });
@@ -76,5 +112,5 @@ app.post("/chat", async (req, res) => {
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
-    console.log(`JARVIS server running on port ${PORT}`);
+    console.log("JARVIS server running on port " + PORT);
 });
