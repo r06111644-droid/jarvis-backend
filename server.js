@@ -12,45 +12,52 @@ app.use(express.json({ limit: "1mb" }));
 
 app.get("/", (req, res) => {
     res.json({
-        status: "JARVIS Backend Online",
-        ai: "Ready"
+        status: "JARVIS Gemini Backend Online"
     });
 });
 
 app.post("/chat", async (req, res) => {
     try {
-        const message = req.body?.message;
+        const message = req.body.message;
 
         if (!message || typeof message !== "string") {
             return res.status(400).json({
-                reply: "Please provide a message."
+                reply: "Please say something."
             });
         }
 
-        const apiKey = process.env.OPENAI_API_KEY;
+        const apiKey = process.env.GEMINI_API_KEY;
 
         if (!apiKey) {
             return res.status(500).json({
-                reply: "OPENAI_API_KEY is missing in Render."
+                reply: "Gemini API key is missing."
             });
         }
 
         const response = await fetch(
-            "https://api.openai.com/v1/responses",
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
             {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "Authorization": `Bearer ${apiKey}`
+                    "x-goog-api-key": apiKey
                 },
                 body: JSON.stringify({
-                    model: "gpt-6.3-astra",
-                    instructions:
-                        "You are JARVIS, a personal AI assistant. " +
-                        "Understand Tamil, English and Tanglish. " +
-                        "Reply naturally in the user's language. " +
-                        "Give clear and useful answers.",
-                    input: message
+                    systemInstruction: {
+                        parts: [{
+                            text: "You are JARVIS, a personal AI assistant. Understand Tamil, English and Tanglish. Reply naturally and clearly. Keep answers concise unless more detail is requested."
+                        }]
+                    },
+                    contents: [{
+                        role: "user",
+                        parts: [{
+                            text: message
+                        }]
+                    }],
+                    generationConfig: {
+                        temperature: 0.7,
+                        maxOutputTokens: 1024
+                    }
                 })
             }
         );
@@ -58,53 +65,27 @@ app.post("/chat", async (req, res) => {
         const data = await response.json();
 
         if (!response.ok) {
-            const errorCode =
-                data.error?.code || "unknown_error";
+            console.error("Gemini API Error:", data);
 
-            const errorMessage =
-                data.error?.message || "Unknown OpenAI error";
-
-            console.error("OPENAI ERROR:", {
-                status: response.status,
-                code: errorCode,
-                message: errorMessage
-            });
-
-            return res.status(502).json({
-                reply:
-                    "OpenAI Error [" + errorCode + "]: " +
-                    errorMessage
+            return res.status(response.status).json({
+                reply: "Gemini API Error: " +
+                    (data.error?.message || "Unknown error")
             });
         }
 
-        const reply = (
-            data.output_text ||
-            (data.output || [])
-                .filter(item => item.type === "message")
-                .flatMap(item => item.content || [])
-                .filter(item => item.type === "output_text")
-                .map(item => item.text)
-                .join("\n")
-        ).trim();
+        const reply = data.candidates?.[0]?.content?.parts
+            ?.map(part => part.text || "")
+            .join("\n");
 
-        if (!reply) {
-            console.error("Empty AI response:", data);
-
-            return res.status(502).json({
-                reply: "OpenAI returned an empty response."
-            });
-        }
-
-        return res.json({
-            reply: reply
+        res.json({
+            reply: reply || "I couldn't generate a response."
         });
 
     } catch (error) {
-        console.error("BACKEND ERROR:", error);
+        console.error("Server Error:", error);
 
-        return res.status(500).json({
-            reply:
-                "Backend error: " + error.message
+        res.status(500).json({
+            reply: "Server Error: " + error.message
         });
     }
 });
@@ -112,5 +93,7 @@ app.post("/chat", async (req, res) => {
 const PORT = process.env.PORT || 3000;
 
 app.listen(PORT, () => {
-    console.log("JARVIS server running on port " + PORT);
+    console.log("JARVIS Gemini server running on port " + PORT);
 });
+
+
